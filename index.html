@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>เกมแยกวัตถุดิบในอดีตและปัจจุบัน</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Mali:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <!-- MediaPipe Libraries for Hand Tracking -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    
+    <!-- เพิ่มไลบรารี Tone.js สำหรับเสียงเพลงและ Sound Effect แบบสดใสเวทมนตร์ -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            font-family: 'Mali', cursive;
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            touch-action: none; /* ป้องกันการเลื่อนหน้าจอ */
+        }
+        
+        #gameCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 10;
+        }
+
+        #videoElement {
+            display: none; 
+        }
+
+        /* UI Overlays */
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 20;
+            pointer-events: none;
+        }
+
+        .interactive-btn {
+            pointer-events: auto;
+            transition: all 0.2s ease;
+        }
+        
+        .interactive-btn:active {
+            transform: scale(0.95) translateY(4px);
+            box-shadow: none !important;
+        }
+
+        /* Typography Effects */
+        .title-glow {
+            text-shadow: 0 0 10px rgba(255, 255, 255, 1), 0 0 20px #f6e05e, 0 0 30px #ecc94b;
+        }
+        
+        .score-glow {
+            text-shadow: 2px 2px 0 #b45309, -1px -1px 0 #b45309, 1px -1px 0 #b45309, -1px 1px 0 #b45309, 1px 1px 0 #b45309;
+        }
+
+        /* Start Screen Modal */
+        #startScreen {
+            backdrop-filter: blur(8px);
+        }
+        
+        .modal-box {
+            animation: popIn 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.8) translateY(50px); opacity: 0; }
+            100% { transform: scale(1) translateY(0); opacity: 1; }
+        }
+
+        @keyframes floatWitch {
+            0%, 100% { transform: translateX(-50%) translateY(0) rotate(-3deg); }
+            50% { transform: translateX(-50%) translateY(-15px) rotate(3deg); }
+        }
+        
+        .witch-hero {
+            animation: floatWitch 3.5s ease-in-out infinite;
+        }
+
+        .loader {
+            border: 6px solid #f3f3f3;
+            border-top: 6px solid #a855f7;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin { 
+            0% { transform: rotate(0deg); } 
+            100% { transform: rotate(360deg); } 
+        }
+    </style>
+</head>
+<body>
+
+    <video id="videoElement" autoplay playsinline></video>
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Game UI Layer -->
+    <div class="ui-layer flex flex-col justify-between p-2 md:p-4">
+        <div class="flex justify-center relative w-full pt-1">
+            <!-- Small Game Title Top Center -->
+            <div class="absolute left-1/2 transform -translate-x-1/2 bg-white/95 px-5 py-2 rounded-full border-4 border-purple-500 shadow-[0_0_20px_rgba(168,85,247,0.9)]">
+                <h1 class="text-sm md:text-lg font-black text-purple-900 title-glow whitespace-nowrap">✨ แยกวัตถุดิบในอดีตและปัจจุบัน ✨</h1>
+            </div>
+            
+            <!-- Score Display Top Right -->
+            <div class="absolute right-2 md:right-4 top-1 bg-gradient-to-b from-yellow-300 to-orange-500 text-white px-4 py-2 rounded-3xl border-4 border-white shadow-xl flex items-center gap-2 transform rotate-2">
+                <span class="text-2xl drop-shadow-md">🌟</span>
+                <div class="flex flex-col items-center">
+                    <div class="text-[12px] font-bold score-glow leading-tight">เวทมนต์</div>
+                    <div id="scoreDisplay" class="text-2xl md:text-3xl font-black score-glow leading-none">0</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Start/Instructions Screen -->
+    <div id="startScreen" class="absolute inset-0 z-50 flex flex-col items-center justify-center pointer-events-auto bg-cover bg-center" style="background-image: url('https://img1.pic.in.th/images/ChatGPT-Image-28-..-2569-20_57_52.png');">
+        
+        <!-- แผ่นใสสีดำบังพื้นหลังเล็กน้อยเพื่อให้กล่องข้อความอ่านง่าย -->
+        <div class="absolute inset-0 bg-black/40 backdrop-blur-sm"></div>
+
+        <!-- กล่อง Modal (ลบ overflow-hidden ออกเพื่อให้แม่มดโผล่พ้นขอบได้) -->
+        <div class="modal-box bg-white p-6 md:p-10 rounded-[2rem] text-center max-w-sm md:max-w-lg w-11/12 shadow-[0_0_40px_rgba(168,85,247,0.8)] border-8 border-purple-300 relative z-10 mt-16">
+            
+            <!-- รูปแม่มดประดับหน้าปกเกม -->
+            <img src="https://img1.pic.in.th/images/37a751e93cab8d966.png" alt="แม่มดน้อย" class="witch-hero absolute -top-32 left-1/2 w-44 md:w-52 drop-shadow-[0_10px_15px_rgba(0,0,0,0.5)] z-20 pointer-events-none">
+
+            <!-- แถบสีตกแต่งด้านบน (เพิ่ม rounded-t-[1.5rem] เพื่อให้ขอบโค้งเข้ากับกล่อง) -->
+            <div class="absolute top-0 left-0 w-full h-4 bg-gradient-to-r from-pink-400 via-purple-500 to-indigo-500 rounded-t-[1.5rem]"></div>
+            
+            <h2 class="text-3xl md:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-purple-600 to-pink-500 mb-4 mt-8">🧙‍♀️ ภารกิจแม่มดน้อย</h2>
+            
+            <div class="bg-purple-50 rounded-2xl p-4 mb-6 border-2 border-purple-100 relative z-10">
+                <p class="text-gray-800 text-sm md:text-lg font-bold leading-relaxed">
+                    ช่วยแม่มดแยกสิ่งของเครื่องใช้ให้ถูกต้อง!<br>
+                    ใช้นิ้วชี้และนิ้วโป้ง <span class="text-pink-500 text-xl">"จีบเข้าหากัน"</span> 🤏<br>
+                    เพื่อหยิบของใส่หม้อ <span class="text-orange-500">อดีต</span> หรือ <span class="text-blue-500">ปัจจุบัน</span>
+                </p>
+            </div>
+            
+            <div id="loadingStatus" class="flex flex-col items-center mb-4 hidden relative z-10">
+                <div class="loader mb-3"></div>
+                <p class="text-base text-purple-600 font-bold animate-pulse" id="loadingText">กำลังร่ายคาถาเตรียมกล้อง...</p>
+            </div>
+
+            <button id="startBtn" class="interactive-btn relative z-10 w-full bg-gradient-to-b from-pink-400 to-purple-600 text-white font-black text-2xl py-4 rounded-full shadow-[0_8px_0_#6b21a8] hover:shadow-[0_4px_0_#6b21a8] border-4 border-purple-200 tracking-wide mt-2">
+                🚀 เริ่มเกมเลย!
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // Assets Definitions
+        const ASSETS = {
+            background: 'https://img1.pic.in.th/images/ChatGPT-Image-28-..-2569-20_57_52.png',
+            witchNormal: 'https://img1.pic.in.th/images/37a751e93cab8d966.png',
+            witchHappy: 'https://img1.pic.in.th/images/4664b8cc73507fbda.png',
+            witchSad: 'https://img1.pic.in.th/images/59f16ff4c1c764be0.png',
+            potPast: 'https://img1.pic.in.th/images/225b601d14a81d9b7.png',
+            potPresent: 'https://img1.pic.in.th/images/1e40a040405e3751a.png'
+        };
+
+        const ITEMS_DATA = [
+            // อดีต (Past)
+            { type: 'past', src: 'https://img1.pic.in.th/images/14d981364fed3fa0c1.png', name: 'กาต้มน้ำ' },
+            { type: 'past', src: 'https://img1.pic.in.th/images/165a3358e3ccc0aefc.png', name: 'ตะเกียงไฟ' },
+            { type: 'past', src: 'https://img2.pic.in.th/17c66e6fa9e3e27bc6.png', name: 'พัดสานไม้ไผ่' },
+            { type: 'past', src: 'https://img2.pic.in.th/18a2edeeea8dec7587.png', name: 'โทรทัศน์เก่า' },
+            { type: 'past', src: 'https://img2.pic.in.th/19243be36d1e26e506.png', name: 'เกวียน' },
+            { type: 'past', src: 'https://img1.pic.in.th/images/20f7ef55bd67fa77b4.png', name: 'เขียนจดหมาย' },
+            { type: 'past', src: 'https://img2.pic.in.th/21d64d7e1a65344983.png', name: 'ควายไถนา' },
+            { type: 'past', src: 'https://img1.pic.in.th/images/22f5c097492e5be54c.png', name: 'เตาถ่าน' },
+            { type: 'past', src: 'https://img2.pic.in.th/23d19736051193439b.png', name: 'บ้านไม้' },
+            { type: 'past', src: 'https://img2.pic.in.th/241077656ad045a24c.png', name: 'ใบตองห่อข้าว' },
+            { type: 'past', src: 'https://img1.pic.in.th/images/258d26f18db651af98.png', name: 'ไหโบราณ' },
+            { type: 'past', src: 'https://img2.pic.in.th/26f4a6798d61a8fd91.png', name: 'เรือพาย' },
+            { type: 'past', src: 'https://img1.pic.in.th/images/27ff9ee87fd8b320e6.png', name: 'หมวกสาน' },
+            { type: 'past', src: 'https://img1.pic.in.th/images/27ff9ee87fd8b320e6.png', name: 'รถเข็น' }, // ใช้ลิงก์ตามที่ระบุใน Prompt
+            { type: 'past', src: 'https://img2.pic.in.th/29998fc71f5ebd6d2e.png', name: 'การแต่งกายอดีต' },
+            
+            // ปัจจุบัน (Present)
+            { type: 'present', src: 'https://img2.pic.in.th/30bfdc6f9e1bcc71b9.png', name: 'พัดลม' },
+            { type: 'present', src: 'https://img2.pic.in.th/31bc6ea3182f028dab.png', name: 'เตารีดไฟฟ้า' },
+            { type: 'present', src: 'https://img2.pic.in.th/3238cf815d5ee4e754.png', name: 'ไอแพด' },
+            { type: 'present', src: 'https://img2.pic.in.th/3238cf815d5ee4e754.png', name: 'เครื่องบิน' }, // ใช้ลิงก์ตามที่ระบุใน Prompt
+            { type: 'present', src: 'https://img1.pic.in.th/images/34959f2bd39c45d725.png', name: 'โทรศัพท์มือถือ' },
+            { type: 'present', src: 'https://img2.pic.in.th/35d2f6481e4838768d.png', name: 'รถยนต์' },
+            { type: 'present', src: 'https://img2.pic.in.th/36370198ba6c0f3762.png', name: 'เครื่องซักผ้า' },
+            { type: 'present', src: 'https://img2.pic.in.th/37f3dcaf71bfe17c8b.png', name: 'เตาแก๊ส' },
+            { type: 'present', src: 'https://img1.pic.in.th/images/67861d1b8b4631b15.png', name: 'โคมไฟ' },
+            { type: 'present', src: 'https://img2.pic.in.th/76ec204f44d66f247.png', name: 'รถไถนา' },
+            { type: 'present', src: 'https://img1.pic.in.th/images/89056fe6166f854b9.png', name: 'บ้านปูน' },
+            { type: 'present', src: 'https://img1.pic.in.th/images/91c85547baa2a77a9.png', name: 'กาต้มน้ำไฟฟ้า' },
+            { type: 'present', src: 'https://img2.pic.in.th/1044ba652715e80248.png', name: 'กล่องใส่ข้าว' },
+            { type: 'present', src: 'https://img2.pic.in.th/112b5ef31f01eb9515.png', name: 'ตู้เย็น' },
+            { type: 'present', src: 'https://img1.pic.in.th/images/12bdbf503d83982216.png', name: 'โทรทัศน์ใหม่' },
+            { type: 'present', src: 'https://img2.pic.in.th/13c521c099a458dc9d.png', name: 'การแต่งกายปัจจุบัน' }
+        ];
+
+        // Canvas Setup
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        const videoElement = document.getElementById('videoElement');
+        
+        let GAME_WIDTH = window.innerWidth;
+        let GAME_HEIGHT = window.innerHeight;
+        let score = 0;
+        let isGameRunning = false;
+        
+        // Cache and Data
+        const imgCache = {};
+        const loadedItems = [];
+        let gameItems = [];
+        let particles = [];
+        let floatTexts = [];
+        
+        let bgmSynth, sfxSynth, wrongSynth, bgmSequence;
+
+        function setupAudio() {
+            // เสียงสะท้อนและดีเลย์เพิ่มความวิเศษ (Magical Atmosphere)
+            const reverb = new Tone.Reverb({ decay: 2.5, wet: 0.6 }).toDestination();
+            const delay = new Tone.PingPongDelay("8n", 0.3).connect(reverb);
+            
+            // 1. เพลงพื้นหลัง (BGM): ทำนองหลัก (Melody) และคอร์ดประกอบสไตล์แม่มดน่ารัก
+            const melodySynth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "triangle" },
+                envelope: { attack: 0.05, decay: 0.2, sustain: 0.2, release: 1.5 }
+            }).connect(delay);
+            melodySynth.volume.value = -12;
+
+            const chordSynth = new Tone.PolySynth(Tone.FMSynth, {
+                harmonicity: 2.0,
+                modulationIndex: 5,
+                oscillator: { type: "sine" },
+                modulation: { type: "triangle" },
+                envelope: { attack: 0.01, decay: 0.3, sustain: 0.1, release: 1 }
+            }).connect(reverb);
+            chordSynth.volume.value = -18;
+
+            // 2. เอฟเฟกต์ตอบถูก (Correct): เสียงกระดิ่งวิ้งๆ สว่างๆ
+            sfxSynth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "triangle" },
+                envelope: { attack: 0.01, decay: 0.1, sustain: 0.05, release: 0.5 }
+            }).connect(reverb);
+            sfxSynth.volume.value = -10;
+
+            // 3. เอฟเฟกต์ตอบผิด (Wrong): เสียงการ์ตูนตลกๆ / แป่ว
+            wrongSynth = new Tone.Synth({
+                oscillator: { type: "fatsawtooth" },
+                envelope: { attack: 0.05, decay: 0.2, sustain: 0.1, release: 0.5 }
+            }).toDestination();
+            wrongSynth.volume.value = -14;
+
+            // โน้ตเพลงสไตล์เวทมนตร์น่ารักสดใส จังหวะเด้งๆ เหมือนเดินในป่าเวทมนตร์ (Waltz)
+            const steps = [
+                { m: "C5",        c: "C4" },
+                { m: null,        c: ["E4", "G4"] },
+                { m: "E5",        c: ["E4", "G4"] },
+                { m: "G5",        c: "C4" },
+                { m: null,        c: ["E4", "G4"] },
+                { m: "A5",        c: ["E4", "G4"] },
+                
+                { m: "F5",        c: "F3" },
+                { m: null,        c: ["A3", "C4"] },
+                { m: "D5",        c: ["A3", "C4"] },
+                { m: "E5",        c: "G3" },
+                { m: null,        c: ["B3", "D4"] },
+                { m: "C5",        c: ["B3", "D4"] },
+
+                { m: "E5",        c: "A3" },
+                { m: null,        c: ["C4", "E4"] },
+                { m: "C6",        c: ["C4", "E4"] },
+                { m: "B5",        c: "G3" },
+                { m: null,        c: ["B3", "D4"] },
+                { m: "G5",        c: ["B3", "D4"] },
+
+                { m: "A5",        c: "F3" },
+                { m: "B5",        c: ["A3", "C4"] },
+                { m: "C6",        c: ["A3", "C4"] },
+                { m: "C6",        c: "C4" },
+                { m: null,        c: ["E4", "G4"] },
+                { m: null,        c: ["E4", "G4"] }
+            ];
+            
+            bgmSequence = new Tone.Sequence((time, step) => {
+                if (step.m) melodySynth.triggerAttackRelease(step.m, "8n", time);
+                if (step.c) chordSynth.triggerAttackRelease(step.c, "8n", time);
+            }, steps, "8n"); 
+            
+            Tone.Transport.bpm.value = 140; // จังหวะสดใส
+        }
+
+        function playCorrectSound() {
+            if (!sfxSynth) return;
+            const now = Tone.now();
+            // เสียงวิ้งๆ ไล่สเกลขึ้นอย่างรวดเร็ว (Magical Arpeggio)
+            sfxSynth.triggerAttackRelease("C5", "32n", now);
+            sfxSynth.triggerAttackRelease("E5", "32n", now + 0.05);
+            sfxSynth.triggerAttackRelease("G5", "32n", now + 0.1);
+            sfxSynth.triggerAttackRelease("C6", "32n", now + 0.15);
+            sfxSynth.triggerAttackRelease("E6", "8n", now + 0.2);
+        }
+
+        function playWrongSound() {
+            if (!wrongSynth) return;
+            const now = Tone.now();
+            // เสียง แป่วววว (Pitch bend ลง ให้ความรู้สึกเสียใจ/ตลก)
+            wrongSynth.triggerAttackRelease("Eb4", "8n", now);
+            wrongSynth.triggerAttackRelease("B3", "4n", now + 0.2);
+            wrongSynth.frequency.rampTo("F3", 0.4, now + 0.2);
+        }
+        
+        // Hand Cursor
+        const witchCursor = {
+            x: -100, y: -100,
+            smoothedX: -100, smoothedY: -100,
+            state: 'normal', // normal, happy, sad
+            stateTimer: 0,
+            isPinching: false,
+            grabbedItem: null
+        };
+
+        const layout = { potSize: 0, potPastRect: {}, potPresentRect: {}, safeZoneY: 0 };
+        const glowColors = ['#ff79c6', '#bd93f9', '#8be9fd', '#50fa7b', '#f1fa8c', '#ffb86c'];
+
+        function resizeCanvas() {
+            GAME_WIDTH = window.innerWidth;
+            GAME_HEIGHT = window.innerHeight;
+            canvas.width = GAME_WIDTH;
+            canvas.height = GAME_HEIGHT;
+
+            const isMobile = GAME_WIDTH < 768;
+            // ปรับขนาดสัดส่วนหม้อให้เล็กลงเล็กน้อยตามที่ผู้ใช้ร้องขอ
+            layout.potSize = isMobile ? GAME_WIDTH * 0.35 : GAME_WIDTH * 0.20;
+            layout.potSize = Math.min(Math.max(layout.potSize, 100), 240);
+
+            const marginX = isMobile ? 5 : 40;
+            const yPos = GAME_HEIGHT - layout.potSize - (isMobile ? 10 : 30);
+
+            layout.potPastRect = { x: marginX, y: yPos, w: layout.potSize, h: layout.potSize };
+            layout.potPresentRect = { x: GAME_WIDTH - layout.potSize - marginX, y: yPos, w: layout.potSize, h: layout.potSize };
+            layout.safeZoneY = yPos - 80; 
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function loadImage(src) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.crossOrigin = "Anonymous";
+                img.onload = () => resolve(img);
+                img.onerror = () => resolve(null);
+                img.src = src;
+            });
+        }
+
+        function playVoiceFeedback(type) {
+            if (!('speechSynthesis' in window)) return;
+            window.speechSynthesis.cancel();
+            
+            let msg = new SpeechSynthesisUtterance();
+            msg.lang = 'th-TH';
+            msg.rate = 1.0;
+            msg.pitch = 1.2;
+            
+            if (type === 'correct') {
+                msg.text = 'ถูกต้องแล้วค่ะ';
+            } else if (type === 'wrong') {
+                msg.text = 'ลองใหม่อีกครั้งนะคะ';
+            } else if (type === 'start') {
+                msg.text = 'เริ่มค้นหาวัตถุดิบกันเลย';
+            }
+            window.speechSynthesis.speak(msg);
+        }
+
+        class GameItem {
+            constructor() {
+                const data = loadedItems[Math.floor(Math.random() * loadedItems.length)];
+                this.img = data.img;
+                this.type = data.type;
+                this.name = data.name;
+                
+                // ปรับขนาดสัดส่วนลูกแก้ววัตถุดิบให้เล็กลงเล็กน้อย
+                this.radius = Math.min(GAME_WIDTH, GAME_HEIGHT) * (GAME_WIDTH < 768 ? 0.11 : 0.07); 
+                this.x = this.radius + Math.random() * (GAME_WIDTH - this.radius * 2);
+                this.y = this.radius + Math.random() * (layout.safeZoneY - this.radius * 2);
+                
+                this.glowColor = glowColors[Math.floor(Math.random() * glowColors.length)];
+                this.alpha = 0;
+                this.state = 'spawning'; 
+                this.timer = 0;
+                this.lifespan = 300 + Math.random() * 300; 
+                
+                this.baseY = this.y;
+                this.floatSpeed = 0.03 + Math.random() * 0.03;
+                this.floatOffset = Math.random() * Math.PI * 2;
+                this.isGrabbed = false;
+            }
+
+            update() {
+                if (this.isGrabbed) {
+                    this.x += (witchCursor.smoothedX - this.x) * 0.4;
+                    this.y += ((witchCursor.smoothedY + this.radius*0.5) - this.y) * 0.4;
+                    this.alpha = 1;
+                    return true;
+                }
+                this.timer++;
+                if (this.state === 'spawning') {
+                    this.alpha += 0.05;
+                    if (this.alpha >= 1) { this.alpha = 1; this.state = 'floating'; }
+                } else if (this.state === 'floating') {
+                    this.y = this.baseY + Math.sin(this.timer * this.floatSpeed + this.floatOffset) * 20;
+                    if (this.timer > this.lifespan) this.state = 'dying';
+                } else if (this.state === 'dying') {
+                    this.alpha -= 0.03;
+                    if (this.alpha <= 0) return false;
+                }
+                return true;
+            }
+
+            draw(ctx) {
+                if (this.alpha <= 0) return;
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+
+                // 1. Draw glowing orb background
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                
+                const gradient = ctx.createRadialGradient(
+                    this.x - this.radius*0.2, this.y - this.radius*0.2, this.radius*0.1, 
+                    this.x, this.y, this.radius
+                );
+                gradient.addColorStop(0, "rgba(255, 255, 255, 1)"); 
+                gradient.addColorStop(0.7, "rgba(255, 255, 255, 0.9)");
+                gradient.addColorStop(1, this.glowColor);
+                
+                ctx.fillStyle = gradient;
+                ctx.fill();
+                ctx.lineWidth = 6;
+                ctx.strokeStyle = this.glowColor;
+                ctx.shadowColor = this.glowColor;
+                ctx.shadowBlur = 20;
+                ctx.stroke();
+                ctx.shadowBlur = 0;
+
+                // 2. Draw Image Masked as Circle (Object-fit style)
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius * 0.85, 0, Math.PI * 2);
+                ctx.clip();
+                
+                if (this.img) {
+                    // Draw image centered and scaled to cover the inner circle
+                    const size = this.radius * 2;
+                    ctx.drawImage(this.img, this.x - size/2, this.y - size/2, size, size);
+                }
+                ctx.restore(); 
+                
+                // 3. Glass shine effect
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                const highlight = ctx.createLinearGradient(this.x - this.radius, this.y - this.radius, this.x + this.radius, this.y + this.radius);
+                highlight.addColorStop(0, "rgba(255,255,255,0.6)");
+                highlight.addColorStop(0.4, "rgba(255,255,255,0)");
+                ctx.fillStyle = highlight;
+                ctx.fill();
+
+                ctx.restore();
+            }
+        }
+
+        function spawnParticles(x, y, color, count = 30) {
+            for(let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 3 + Math.random() * 8;
+                particles.push({
+                    x: x, y: y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    life: 1.0, decay: 0.015 + Math.random() * 0.02,
+                    color: color, size: 4 + Math.random() * 8
+                });
+            }
+        }
+
+        function spawnFloatingText(text, x, y, color) {
+            floatTexts.push({ text: text, x: x, y: y, life: 1.0, color: color });
+        }
+
+        function pointInRect(x, y, rect) {
+            return x > rect.x && x < rect.x + rect.w && y > rect.y && y < rect.y + rect.h;
+        }
+
+        function handlePinchLogic(currentPinchState) {
+            const wasPinching = witchCursor.isPinching;
+            witchCursor.isPinching = currentPinchState;
+
+            if (!wasPinching && currentPinchState && !witchCursor.grabbedItem) {
+                // Grab
+                for (let i = gameItems.length - 1; i >= 0; i--) {
+                    const item = gameItems[i];
+                    if (item.state === 'dying') continue;
+                    const dist = Math.hypot(witchCursor.smoothedX - item.x, witchCursor.smoothedY - item.y);
+                    if (dist < item.radius * 2.5) { // Generous grab area
+                        item.isGrabbed = true;
+                        witchCursor.grabbedItem = item;
+                        gameItems.splice(i, 1);
+                        gameItems.push(item);
+                        break;
+                    }
+                }
+            }
+            
+            if (wasPinching && !currentPinchState && witchCursor.grabbedItem) {
+                // Drop
+                const item = witchCursor.grabbedItem;
+                item.isGrabbed = false;
+                witchCursor.grabbedItem = null;
+
+                let targetPot = null;
+                if (pointInRect(item.x, item.y, layout.potPastRect)) targetPot = 'past';
+                else if (pointInRect(item.x, item.y, layout.potPresentRect)) targetPot = 'present';
+
+                if (targetPot) {
+                    processSorting(item, targetPot);
+                    const index = gameItems.indexOf(item);
+                    if (index > -1) gameItems.splice(index, 1);
+                } else {
+                    item.baseY = item.y; // Drop in air
+                }
+            }
+        }
+
+        function processSorting(item, potType) {
+            if (item.type === potType) {
+                score += 20;
+                document.getElementById('scoreDisplay').innerText = score;
+                playCorrectSound(); // เล่นเอฟเฟกต์เสียงถูก
+                playVoiceFeedback('correct');
+                witchCursor.state = 'happy';
+                witchCursor.stateTimer = 100;
+                spawnParticles(item.x, item.y, '#f6e05e', 40); 
+                spawnFloatingText('+20 เวทมนต์', item.x, item.y - 40, '#f6e05e');
+            } else {
+                playWrongSound(); // เล่นเอฟเฟกต์เสียงผิด
+                playVoiceFeedback('wrong');
+                witchCursor.state = 'sad';
+                witchCursor.stateTimer = 100;
+                spawnParticles(item.x, item.y, '#f56565', 30); 
+                spawnFloatingText('ผิดหม้อจ้า!', item.x, item.y - 40, '#f56565');
+            }
+        }
+
+        const handsTracker = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        handsTracker.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.5
+        });
+
+        handsTracker.onResults((results) => {
+            if (!isGameRunning) return;
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                const indexTip = landmarks[8];
+                const thumbTip = landmarks[4];
+
+                const targetX = (1 - indexTip.x) * GAME_WIDTH;
+                const targetY = indexTip.y * GAME_HEIGHT;
+
+                if (witchCursor.x === -100) {
+                    witchCursor.x = targetX; witchCursor.y = targetY;
+                    witchCursor.smoothedX = targetX; witchCursor.smoothedY = targetY;
+                }
+                witchCursor.x = targetX; witchCursor.y = targetY;
+
+                const dx = indexTip.x - thumbTip.x;
+                const dy = indexTip.y - thumbTip.y;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                
+                const isPinching = dist < 0.07; 
+                handlePinchLogic(isPinching);
+            } else {
+                if (witchCursor.grabbedItem) {
+                    witchCursor.grabbedItem.isGrabbed = false;
+                    witchCursor.grabbedItem.baseY = witchCursor.grabbedItem.y;
+                    witchCursor.grabbedItem = null;
+                }
+                witchCursor.x = -100;
+                witchCursor.y = -100;
+            }
+        });
+
+        async function initCameraAndTracking() {
+            const camera = new Camera(videoElement, {
+                onFrame: async () => { await handsTracker.send({image: videoElement}); },
+                width: 640, height: 480
+            });
+            await camera.start();
+        }
+
+        function gameLoop() {
+            if (!isGameRunning) return;
+            requestAnimationFrame(gameLoop);
+
+            // 1. Draw Background (Opaque and Cover)
+            if (imgCache.background) {
+                const img = imgCache.background;
+                const cRatio = GAME_WIDTH / GAME_HEIGHT;
+                const iRatio = img.width / img.height;
+                let dW, dH, dX, dY;
+                if(cRatio > iRatio) {
+                    dW = GAME_WIDTH; dH = GAME_WIDTH / iRatio; dX = 0; dY = (GAME_HEIGHT - dH) / 2;
+                } else {
+                    dW = GAME_HEIGHT * iRatio; dH = GAME_HEIGHT; dX = (GAME_WIDTH - dW) / 2; dY = 0;
+                }
+                ctx.globalAlpha = 1.0;
+                ctx.drawImage(img, dX, dY, dW, dH);
+            } else {
+                ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+            }
+
+            // 2. Draw Faint AR Camera overlay
+            if (videoElement.readyState >= 2) {
+                ctx.save();
+                ctx.globalAlpha = 0.08; // จางมากๆ ตามที่ขอ
+                ctx.translate(GAME_WIDTH, 0); ctx.scale(-1, 1);
+                
+                const vRatio = videoElement.videoWidth / videoElement.videoHeight;
+                const cRatio = GAME_WIDTH / GAME_HEIGHT;
+                let drawW, drawH, drawX, drawY;
+                if(cRatio > vRatio) {
+                    drawW = GAME_WIDTH; drawH = GAME_WIDTH / vRatio; drawX = 0; drawY = (GAME_HEIGHT - drawH) / 2;
+                } else {
+                    drawW = GAME_HEIGHT * vRatio; drawH = GAME_HEIGHT; drawX = (GAME_WIDTH - drawW) / 2; drawY = 0;
+                }
+                ctx.drawImage(videoElement, drawX, drawY, drawW, drawH);
+                ctx.restore();
+            }
+
+            // 3. Spawning Items
+            if (Math.random() < 0.02 && gameItems.length < 5) {
+                gameItems.push(new GameItem());
+            }
+
+            // 4. Update & Draw Items
+            gameItems = gameItems.filter(item => {
+                const isAlive = item.update();
+                if (isAlive) item.draw(ctx);
+                return isAlive;
+            });
+
+            // 5. Particles and Texts
+            ctx.globalAlpha = 1.0;
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx; p.y += p.vy; p.vy += 0.25; p.life -= p.decay;
+                if (p.life <= 0) particles.splice(i, 1);
+                else {
+                    ctx.globalAlpha = p.life;
+                    ctx.fillStyle = p.color;
+                    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+                }
+            }
+
+            ctx.globalAlpha = 1.0;
+            for (let i = floatTexts.length - 1; i >= 0; i--) {
+                let ft = floatTexts[i];
+                ft.y -= 2; ft.life -= 0.015;
+                if (ft.life <= 0) floatTexts.splice(i, 1);
+                else {
+                    ctx.globalAlpha = ft.life;
+                    ctx.font = '900 36px Mali';
+                    ctx.textAlign = 'center';
+                    ctx.strokeStyle = '#000'; ctx.lineWidth = 6; ctx.strokeText(ft.text, ft.x, ft.y);
+                    ctx.fillStyle = ft.color; ctx.fillText(ft.text, ft.x, ft.y);
+                }
+            }
+
+            // 6. Draw Witch Cursor (Behind Pots!)
+            ctx.globalAlpha = 1.0;
+            witchCursor.smoothedX += (witchCursor.x - witchCursor.smoothedX) * 0.4;
+            witchCursor.smoothedY += (witchCursor.y - witchCursor.smoothedY) * 0.4;
+
+            if (witchCursor.state !== 'normal') {
+                witchCursor.stateTimer--;
+                if (witchCursor.stateTimer <= 0) witchCursor.state = 'normal';
+            }
+
+            let currentWitchImg = imgCache.witchNormal;
+            if (witchCursor.state === 'happy') currentWitchImg = imgCache.witchHappy;
+            else if (witchCursor.state === 'sad') currentWitchImg = imgCache.witchSad;
+
+            if (currentWitchImg && witchCursor.x !== -100) {
+                const scale = witchCursor.isPinching ? 0.8 : 1.0;
+                // ปรับขนาดของแม่มดให้เล็กลงเล็กน้อยตามสัดส่วนใหม่
+                const baseSize = GAME_WIDTH < 768 ? 140 : 190; 
+                const drawSize = baseSize * scale;
+                
+                ctx.save();
+                ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 15; ctx.shadowOffsetY = 10;
+                
+                // Align fingertip logic to the top left/center of witch image
+                const imgX = witchCursor.smoothedX - drawSize * 0.4;
+                const imgY = witchCursor.smoothedY - drawSize * 0.2; 
+                ctx.drawImage(currentWitchImg, imgX, imgY, drawSize, drawSize);
+                ctx.restore();
+            }
+
+            // 7. Draw Cauldrons (FRONT LAYER: สร้างเลเยอร์ไว้หน้าตัวละครแม่มด)
+            function drawPot(img, rect, labelText, color) {
+                if (!img) return;
+                ctx.save();
+                ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 25; ctx.shadowOffsetY = 15;
+                ctx.drawImage(img, rect.x, rect.y, rect.w, rect.h);
+                ctx.restore();
+
+                // ปรับขนาดตัวอักษรบนหม้อให้เล็กลงให้รับกับสัดส่วนใหม่
+                ctx.font = '900 ' + (GAME_WIDTH < 768 ? '18px' : '26px') + ' Mali';
+                ctx.textAlign = 'center';
+                const cx = rect.x + rect.w / 2;
+                const cy = rect.y + rect.h - 5; 
+                
+                ctx.lineWidth = 6; ctx.strokeStyle = '#fff'; ctx.lineJoin = "round";
+                ctx.strokeText(labelText, cx, cy);
+                ctx.fillStyle = color; ctx.fillText(labelText, cx, cy);
+            }
+
+            drawPot(imgCache.potPast, layout.potPastRect, "อดีต ⌛", "#d97706");
+            drawPot(imgCache.potPresent, layout.potPresentRect, "ปัจจุบัน ⚡", "#2563eb");
+        }
+
+        async function preloadAssets() {
+            const statusText = document.getElementById('loadingText');
+            statusText.innerText = "กำลังวาดฉากเวทมนต์...";
+            const corePromises = Object.entries(ASSETS).map(async ([key, url]) => {
+                imgCache[key] = await loadImage(url);
+            });
+            await Promise.all(corePromises);
+
+            statusText.innerText = "กำลังรวบรวมสิ่งของเครื่องใช้...";
+            const itemPromises = ITEMS_DATA.map(async (data) => {
+                const img = await loadImage(data.src);
+                if (img) loadedItems.push({ img: img, type: data.type, name: data.name });
+            });
+            await Promise.all(itemPromises);
+            if (loadedItems.length === 0) throw new Error("โหลดไอเทมไม่สำเร็จ");
+        }
+
+        document.getElementById('startBtn').addEventListener('click', async () => {
+            const btn = document.getElementById('startBtn');
+            const statusDiv = document.getElementById('loadingStatus');
+            
+            btn.style.display = 'none';
+            statusDiv.classList.remove('hidden');
+
+            try {
+                // เริ่มต้นการทำงานของระบบเสียงจาก Tone.js เมื่อผู้เล่นกดปุ่ม (นโยบายของ Browser)
+                await Tone.start();
+                setupAudio();
+                bgmSequence.start(0);
+                Tone.Transport.start();
+
+                if (window.speechSynthesis) {
+                    let utterance = new SpeechSynthesisUtterance("");
+                    window.speechSynthesis.speak(utterance);
+                }
+
+                await preloadAssets();
+                document.getElementById('loadingText').innerText = "กำลังเชื่อมต่อลูกแก้ววิเศษ (เปิดกล้อง)...";
+                await initCameraAndTracking();
+
+                document.getElementById('startScreen').style.display = 'none';
+                isGameRunning = true;
+                resizeCanvas();
+                requestAnimationFrame(gameLoop);
+                
+                setTimeout(() => playVoiceFeedback('start'), 500);
+
+            } catch (err) {
+                console.error("Error:", err);
+                alert("เกิดข้อผิดพลาดในการโหลดเกม หรือไม่ได้รับอนุญาตให้ใช้กล้อง โปรดรีเฟรชและอนุญาตการเข้าถึงกล้องค่ะ");
+                btn.style.display = 'block';
+                statusDiv.classList.add('hidden');
+            }
+        });
+
+    </script>
+</body>
+</html>
